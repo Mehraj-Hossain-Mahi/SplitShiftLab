@@ -72,5 +72,5 @@ def test_deterministic_certificate_and_fingerprint():
 def test_missing_column_reports_reason():
     df = make_data([7, 7]).drop(columns='subject')
     r = preflight_group_protocol(df, spec())
-    assert r['status'] == 'infeasible'
+    assert r['status'] == 'invalid_input'
     assert r['blockers'][0]['code'] == 'INVALID_INPUT_OR_SPECIFICATION'

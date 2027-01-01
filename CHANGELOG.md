@@ -2,6 +2,29 @@
 
 All notable changes to SplitShiftLab are documented here.
 
+## [0.2.0] - Local build, unpublished
+
+- Retain the tested 0.2.0rc1 algorithm and update package version metadata.
+- Add optional real-data verification, including input hashes, certificate checks, solver comparisons and the HAR MMD study.
+- Keep benchmarks and raw data outside the distribution.
+
+## [0.2.0rc1] - Development history
+
+- Screen class totals and distinct group counts after input caps and before row DP. A class confined to one indivisible group cannot have positive support on both sides.
+- Report affected class keys and group counts. Existing callers should accept the new blocker INSUFFICIENT_CLASS_GROUPS and the change in reason priority for simultaneous contradictions.
+- Add 12 test cases and update the former single-group fixtures. A triangle of incompatible pairs now tests bounded versus complete enumeration.
+- Include a Windows validation runner and a scaling study with the same 46 configurations as dev0. The updated stress checks require zero enumeration.
+- Use SPDX license metadata and setuptools >=77.0.3. The RFF implementation is unchanged.
+
+## [0.2.0.dev0] - Unreleased
+
+- Distinguish invalid input from mathematical infeasibility; preserve insufficient total rows as a contradiction.
+- Perform actual bounded enumeration, tracking DP witness checks, logical prefix, physical batch candidates and termination.
+- Audit exact validation-group cardinality; preserve distinct serialized class keys and reject ambiguous group IDs.
+- Add versioned preflight report and certificate reconstruction API/CLI with fresh constraint audit and count checks.
+- Add regression tests, independent synthetic oracle, examples and mathematical documentation.
+- Historical v0.1.x evidence is unchanged; real-dataset benchmarks have not been rerun on this candidate.
+
 ## [0.1.1] - 2026-10-22
 
 ### Added

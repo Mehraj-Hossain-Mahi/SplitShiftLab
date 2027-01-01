@@ -1,5 +1,6 @@
 """Exact per-class preflight; independent combination oracle for small cases."""
 from itertools import combinations
+from decimal import Decimal
 from math import ceil
 
 import pandas as pd
@@ -25,7 +26,7 @@ def spec(**options):
 
 def oracle_exists(groups, fraction, min_train, min_validation, support):
     df = df_from_group_labels(groups)
-    k = ceil(len(groups)*fraction)
+    k = ceil(len(groups) * Decimal(str(fraction)))
     subjects = sorted(df.subject.unique())
     labels = df.label.unique()
     for chosen in combinations(subjects, k):
@@ -52,9 +53,9 @@ def test_class_impossible_even_though_global_support_sufficient():
     groups = [[0]*10, [1]*10, [1]*10, [1]*10]
     result = preflight_group_protocol(df_from_group_labels(groups), spec())
     assert result['status'] == 'infeasible'
-    assert result['blockers'][0]['code'] == 'NO_VALID_CLASS_SUPPORT_ALLOCATION'
+    assert result['blockers'][0]['code'] == 'INSUFFICIENT_CLASS_GROUPS'
     assert result['certificate'] is None
-    assert result['class_support_search_exhausted'] is True
+    assert result['search']['enumeration_candidates_examined'] == 0
 
 
 def test_insufficient_total_support_is_immediately_impossible():
@@ -66,7 +67,7 @@ def test_insufficient_total_support_is_immediately_impossible():
 
 def test_large_exact_search_is_undetermined_not_false_impossibility():
     groups = [[0]*5 for _ in range(3)] + [[1]*5 for _ in range(3)]
-    result = preflight_group_protocol(df_from_group_labels(groups), spec(), max_class_allocations=2)
+    result = preflight_group_protocol(df_from_group_labels(groups), spec(), max_class_allocations=1)
     assert result['status'] == 'undetermined'
     assert result['certificate'] is None
     assert result['blockers'] == []

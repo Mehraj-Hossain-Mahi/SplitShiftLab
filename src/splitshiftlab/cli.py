@@ -10,7 +10,7 @@ import pandas as pd
 
 from . import __version__
 from .core import ProtocolSpec, evaluate_classifier, generate_split, shift_stress_split
-from .protocol_compiler import preflight_group_protocol
+from .protocol_compiler import preflight_group_protocol, split_from_certificate
 
 
 def demo_data(n_groups: int = 36, rows_per_group: int = 12, seed: int = 9) -> pd.DataFrame:
@@ -134,12 +134,29 @@ def main(argv=None):
     preflight.add_argument("--max-groups", type=int, default=60)
     preflight.add_argument("--max-rows", type=int, default=200000)
     preflight.add_argument("--max-class-allocations", type=int, default=250000,
-                           help="Maximum exhaustive combinations for class-support proof")
+                           help="Maximum enumerated combinations (one DP witness check is separate)")
     preflight.add_argument("--output", default="out/preflight_report.json")
+    materialize = commands.add_parser("materialize", help="Reconstruct and audit a feasible v2 preflight certificate")
+    materialize.add_argument("--csv", required=True)
+    materialize.add_argument("--report", required=True)
+    materialize.add_argument("--output", default="out/certificate_split.json")
     args = parser.parse_args(argv)
     try:
         if args.command == "preflight":
-            _run_preflight(args)
+            report = _run_preflight(args)
+            if report["status"] == "invalid_input":
+                parser.exit(2, "SplitShiftLab: invalid input; see saved preflight report.\n")
+        elif args.command == "materialize":
+            df = pd.read_csv(args.csv)
+            report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+            spec = ProtocolSpec(**report["specification"])
+            result = split_from_certificate(df, spec, report)
+            payload = {"package": "splitshiftlab", "version": __version__,
+                       "input_rows": len(df), "specification": asdict(spec), "split": result.to_dict()}
+            path = Path(args.output)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(payload, indent=2, default=str) + "\n", encoding="utf-8")
+            print(f"Saved verified certificate split to: {path}")
         elif args.command == "demo":
             df = demo_data()
             csvpath = Path(args.csv_output)
