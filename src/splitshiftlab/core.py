@@ -9,6 +9,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import hashlib
 import json
+from fractions import Fraction
+from math import ceil
+from numbers import Integral, Real
 from typing import Any, Literal
 
 import numpy as np
@@ -35,8 +38,13 @@ class ProtocolSpec:
     def __post_init__(self):
         if self.mode not in {"random", "group", "temporal", "group_temporal"}:
             raise ValueError(f"Unknown split mode: {self.mode}")
-        if not 0 < self.test_size < 1:
+        if isinstance(self.test_size, bool) or not isinstance(self.test_size, Real) or not 0 < self.test_size < 1:
             raise ValueError("test_size must be between 0 and 1")
+        if any(isinstance(v, bool) or not isinstance(v, Integral) for v in (self.min_train_rows, self.min_test_rows, self.min_class_support, self.seed)):
+            raise ValueError("Row/class minima and seed must be integers")
+        for field_name in ("min_train_rows", "min_test_rows", "min_class_support", "seed"):
+            object.__setattr__(self, field_name, int(getattr(self, field_name)))
+        object.__setattr__(self, "test_size", float(self.test_size))
         if self.min_train_rows < 1 or self.min_test_rows < 1 or self.min_class_support < 0:
             raise ValueError("Row and class support minima must be nonnegative (rows >= 1)")
         if self.mode in {"group", "group_temporal"} and not self.group_col:
@@ -57,7 +65,7 @@ class SplitResult:
         return asdict(self)
 
 
-def _validate_frame(df: pd.DataFrame, spec: ProtocolSpec) -> None:
+def _validate_frame(df: pd.DataFrame, spec: ProtocolSpec, *, check_row_minimum: bool = True) -> None:
     if not isinstance(df, pd.DataFrame):
         raise TypeError("Input must be a pandas DataFrame")
     required = [spec.target]
@@ -78,7 +86,7 @@ def _validate_frame(df: pd.DataFrame, spec: ProtocolSpec) -> None:
             raise ValueError(f"Feature list includes target or protected metadata columns: {sorted(forbidden)}")
         if len(set(spec.features)) != len(spec.features):
             raise ValueError("Feature list must not contain duplicates")
-    if len(df) < spec.min_train_rows + spec.min_test_rows:
+    if check_row_minimum and len(df) < spec.min_train_rows + spec.min_test_rows:
         raise ValueError("Not enough rows to satisfy minimum split sizes")
     if spec.group_col and df[spec.group_col].isna().any():
         raise ValueError("Missing group IDs; clean these before splitting")
@@ -128,13 +136,22 @@ def _split_random(df: pd.DataFrame, spec: ProtocolSpec, attempt: int) -> SplitRe
     return _make_result(tr, te, len(df), "random")
 
 
+def _validation_group_count(n_groups: int, test_size: float) -> int:
+    """Ceiling of G times the shortest decimal form of the normalized float."""
+    return ceil(int(n_groups) * Fraction(str(test_size)))
+
+
 def _split_group(df: pd.DataFrame, spec: ProtocolSpec, attempt: int) -> SplitResult:
     from sklearn.model_selection import GroupShuffleSplit
 
     groups = df[spec.group_col].to_numpy()
-    if pd.Series(groups).nunique() < 2:
+    n_groups = pd.Series(groups).nunique()
+    if n_groups < 2:
         raise ValueError("At least two distinct groups are required")
-    splitter = GroupShuffleSplit(n_splits=1, test_size=spec.test_size,
+    k = _validation_group_count(n_groups, spec.test_size)
+    if k >= n_groups:
+        raise ValueError("At least one whole training group is required")
+    splitter = GroupShuffleSplit(n_splits=1, test_size=k,
                                  random_state=spec.seed + attempt)
     tr, te = next(splitter.split(np.zeros(len(df)), groups=groups))
     return _make_result(tr, te, len(df), "group")
@@ -185,7 +202,10 @@ def _split_group_temporal(df: pd.DataFrame, spec: ProtocolSpec) -> SplitResult:
 
 def audit_split(df: pd.DataFrame, spec: ProtocolSpec, result: SplitResult) -> dict[str, Any]:
     """Validate explicit hard constraints; report limited duplicate-feature warnings."""
+    _validate_frame(df, spec, check_row_minimum=False)
     n = len(df)
+    if any(isinstance(ix, bool) or not isinstance(ix, Integral) for part in (result.train_idx, result.test_idx, result.excluded_idx) for ix in part):
+        return {"valid": False, "violations": ["Row positions must be integers"], "warnings": [], "checked_constraints": []}
     tr, te, ex = set(result.train_idx), set(result.test_idx), set(result.excluded_idx)
     issues: list[str] = []
     warnings: list[str] = []
@@ -207,6 +227,11 @@ def audit_split(df: pd.DataFrame, spec: ProtocolSpec, result: SplitResult) -> di
         test_groups = set(df.iloc[sorted(te)][spec.group_col])
         if train_groups & test_groups:
             issues.append("Group overlap across train/test")
+    if spec.mode == "group":
+        actual = df.iloc[sorted(te)][spec.group_col].nunique()
+        expected = _validation_group_count(df[spec.group_col].nunique(), spec.test_size)
+        if actual != expected:
+            issues.append(f"Validation group cardinality violated: expected {expected}, got {actual}")
     if spec.mode in {"temporal", "group_temporal"} and tr and te:
         ts = _timestamps(df, spec.time_col)
         if ts.iloc[sorted(tr)].max() >= ts.iloc[sorted(te)].min():
@@ -235,6 +260,7 @@ def audit_split(df: pd.DataFrame, spec: ProtocolSpec, result: SplitResult) -> di
             "exact_feature_duplicate_test_rows": dup_count,
             "checked_constraints": ["unique_partition", "partition_coverage", "minimum_size"] +
                 (["group_disjoint"] if spec.mode in {"group", "group_temporal"} else []) +
+                (["exact_validation_group_cardinality"] if spec.mode == "group" else []) +
                 (["strict_chronology"] if spec.mode in {"temporal", "group_temporal"} else []) +
                 (["minimum_class_support"] if spec.min_class_support else [])}
 

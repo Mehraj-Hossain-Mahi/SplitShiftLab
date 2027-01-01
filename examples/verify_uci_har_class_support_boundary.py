@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from itertools import combinations
+from decimal import Decimal
 from math import ceil, comb
 from pathlib import Path
 import json
@@ -34,7 +35,7 @@ def audit(csv_path: Path, test_size: float, min_train_rows: int, min_validation_
     subjects = sorted(data["subject"].unique().tolist())
     labels = sorted(data["label"].unique().tolist())
     n_subjects = len(subjects)
-    validation_groups = ceil(test_size * n_subjects)
+    validation_groups = ceil(Decimal(str(test_size)) * n_subjects)
     if not 0 < validation_groups < n_subjects:
         raise ValueError("Validation group count must be strictly between 0 and total groups")
 
